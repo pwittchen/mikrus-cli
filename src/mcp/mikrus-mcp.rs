@@ -15,7 +15,8 @@ use rmcp::{
     ErrorData as McpError, ServerHandler, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{
-        CallToolResult, Content, Implementation, ProtocolVersion, ServerCapabilities, ServerInfo,
+        CallToolResult, ContentBlock, Implementation, ProtocolVersion, ServerCapabilities,
+        ServerConfig,
     },
     schemars, tool, tool_handler, tool_router,
     transport::stdio,
@@ -521,8 +522,8 @@ fn ctx_payload(
 
 #[tool_handler]
 impl ServerHandler for MikrusServer {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
             ServerCapabilities::builder().enable_tools().build(),
         )
         .with_server_info(Implementation::new(
@@ -552,7 +553,7 @@ fn api_err(e: anyhow::Error) -> McpError {
 fn json_result(value: &Value) -> CallToolResult {
     let text = serde_json::to_string_pretty(value)
         .unwrap_or_else(|_| value.to_string());
-    CallToolResult::success(vec![Content::text(text)])
+    CallToolResult::success(vec![ContentBlock::text(text)])
 }
 
 #[tokio::main]
