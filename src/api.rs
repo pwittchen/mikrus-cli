@@ -12,6 +12,7 @@ pub struct MikrusClient {
 }
 
 impl MikrusClient {
+    #[must_use]
     pub fn new(srv: String, key: String) -> Self {
         Self {
             srv,
@@ -22,6 +23,7 @@ impl MikrusClient {
     }
 
     #[cfg(test)]
+    #[must_use]
     pub fn with_base_url(srv: String, key: String, base_url: String) -> Self {
         Self {
             srv,
@@ -58,18 +60,34 @@ impl MikrusClient {
             .with_context(|| format!("Failed to parse JSON from {endpoint}: {body}"))
     }
 
+    /// Server information: ID, expiry and parameters.
+    ///
+    /// # Errors
+    /// Fails when the request fails, the API returns an error status, or the response is not JSON.
     pub async fn info(&self) -> Result<Value> {
         self.post("/info", &[]).await
     }
 
+    /// All servers owned by the user.
+    ///
+    /// # Errors
+    /// Fails when the request fails, the API returns an error status, or the response is not JSON.
     pub async fn servers(&self) -> Result<Value> {
         self.post("/serwery", &[]).await
     }
 
+    /// Restart the server.
+    ///
+    /// # Errors
+    /// Fails when the request fails, the API returns an error status, or the response is not JSON.
     pub async fn restart(&self) -> Result<Value> {
         self.post("/restart", &[]).await
     }
 
+    /// Recent log entries, or a single one when `id` is given.
+    ///
+    /// # Errors
+    /// Fails when the request fails, the API returns an error status, or the response is not JSON.
     pub async fn logs(&self, id: Option<&str>) -> Result<Value> {
         match id {
             Some(id) => self.post(&format!("/logs/{id}"), &[]).await,
@@ -77,30 +95,58 @@ impl MikrusClient {
         }
     }
 
+    /// Trigger the temporary performance boost.
+    ///
+    /// # Errors
+    /// Fails when the request fails, the API returns an error status, or the response is not JSON.
     pub async fn amfetamina(&self) -> Result<Value> {
         self.post("/amfetamina", &[]).await
     }
 
+    /// Database credentials.
+    ///
+    /// # Errors
+    /// Fails when the request fails, the API returns an error status, or the response is not JSON.
     pub async fn db(&self) -> Result<Value> {
         self.post("/db", &[]).await
     }
 
+    /// Run a shell command on the server.
+    ///
+    /// # Errors
+    /// Fails when the request fails, the API returns an error status, or the response is not JSON.
     pub async fn exec(&self, cmd: &str) -> Result<Value> {
         self.post("/exec", &[("cmd", cmd)]).await
     }
 
+    /// Disk, memory and uptime statistics.
+    ///
+    /// # Errors
+    /// Fails when the request fails, the API returns an error status, or the response is not JSON.
     pub async fn stats(&self) -> Result<Value> {
         self.post("/stats", &[]).await
     }
 
+    /// TCP/UDP ports assigned to the server.
+    ///
+    /// # Errors
+    /// Fails when the request fails, the API returns an error status, or the response is not JSON.
     pub async fn ports(&self) -> Result<Value> {
         self.post("/porty", &[]).await
     }
 
+    /// Cloud services and their statistics.
+    ///
+    /// # Errors
+    /// Fails when the request fails, the API returns an error status, or the response is not JSON.
     pub async fn cloud(&self) -> Result<Value> {
         self.post("/cloud", &[]).await
     }
 
+    /// Assign `domain` to `port`; `-` picks a free subdomain automatically.
+    ///
+    /// # Errors
+    /// Fails when the request fails, the API returns an error status, or the response is not JSON.
     pub async fn domain(&self, port: &str, domain: &str) -> Result<Value> {
         self.post("/domain", &[("port", port), ("domain", domain)])
             .await

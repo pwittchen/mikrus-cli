@@ -23,6 +23,7 @@ pub struct Profile {
 }
 
 impl Profile {
+    #[must_use]
     pub fn is_default(&self) -> bool {
         self.default.unwrap_or(false)
     }
@@ -31,6 +32,7 @@ impl Profile {
 impl Config {
     /// Name of the profile explicitly marked with `default = true`
     /// (the first one, in name order, if several are marked).
+    #[must_use]
     pub fn explicit_default(&self) -> Option<&str> {
         self.servers
             .iter()
@@ -41,6 +43,7 @@ impl Config {
     /// The profile that commands run against when none is named: the one marked
     /// `default = true`, or — when nothing is marked — the first one in the list.
     /// The bool tells which of the two it is (`true` = explicitly marked).
+    #[must_use]
     pub fn effective_default(&self) -> Option<(&str, bool)> {
         if let Some(name) = self.explicit_default() {
             return Some((name, true));
@@ -67,29 +70,31 @@ pub struct LoadedConfig {
 impl LoadedConfig {
     /// Effective default profile of the merged config. A `default = true` in the
     /// project-local file wins over one in the global file.
+    #[must_use]
     pub fn effective_default(&self) -> Option<(&str, bool)> {
-        if let Some(local) = &self.local {
-            if let Some(name) = local.explicit_default() {
-                if let Some((name, _)) = self.merged.servers.get_key_value(name) {
-                    return Some((name.as_str(), true));
-                }
-            }
+        if let Some(local) = &self.local
+            && let Some(name) = local.explicit_default()
+            && let Some((name, _)) = self.merged.servers.get_key_value(name)
+        {
+            return Some((name.as_str(), true));
         }
         self.merged.effective_default()
     }
 
     /// File that defines `name`: the local config when it has an entry for it,
     /// the global one otherwise.
+    #[must_use]
     pub fn defining_path(&self, name: &str) -> Option<&Path> {
-        if let (Some(local), Some(path)) = (&self.local, &self.local_path) {
-            if local.servers.contains_key(name) {
-                return Some(path.as_path());
-            }
+        if let (Some(local), Some(path)) = (&self.local, &self.local_path)
+            && local.servers.contains_key(name)
+        {
+            return Some(path.as_path());
         }
         self.global_path.as_deref()
     }
 
     /// Whether `name` comes from the project-local config file.
+    #[must_use]
     pub fn is_local(&self, name: &str) -> bool {
         self.local
             .as_ref()
@@ -98,6 +103,9 @@ impl LoadedConfig {
 
     /// Marks `name` as the default server, persisting the change to the config file
     /// that defines it. Used by `mikrus ctx switch` and the `ctx_switch` MCP tool.
+    ///
+    /// # Errors
+    /// Fails when no profile is called `name`, or when a config file cannot be read or written.
     pub fn switch_default(&self, name: &str) -> Result<SwitchOutcome> {
         if !self.merged.servers.contains_key(name) {
             let names: Vec<&str> = self.merged.servers.keys().map(String::as_str).collect();
@@ -125,13 +133,12 @@ impl LoadedConfig {
         // Marked the global file while the local one still marks another server: the local
         // marker wins here, so clear it — otherwise the switch would have no visible effect.
         let mut cleared_local = None;
-        if !wrote_local {
-            if let (Some(local), Some(local_path)) = (&self.local, local_path) {
-                if local.explicit_default().is_some() {
-                    write_default_flag(local_path, None)?;
-                    cleared_local = Some(local_path.to_path_buf());
-                }
-            }
+        if !wrote_local
+            && let (Some(local), Some(local_path)) = (&self.local, local_path)
+            && local.explicit_default().is_some()
+        {
+            write_default_flag(local_path, None)?;
+            cleared_local = Some(local_path.to_path_buf());
         }
 
         Ok(SwitchOutcome {
@@ -154,12 +161,14 @@ pub struct SwitchOutcome {
 }
 
 /// Global config file: `~/.mikrus`.
+#[must_use]
 pub fn config_path() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|home| PathBuf::from(home).join(CONFIG_FILENAME))
 }
 
 /// Project-local config file: `./.mikrus` in the current working directory.
 /// Returns `None` when it does not exist, or when it is the same file as the global one.
+#[must_use]
 pub fn local_config_path() -> Option<PathBuf> {
     let path = std::env::current_dir().ok()?.join(CONFIG_FILENAME);
     if !path.exists() {
@@ -174,12 +183,18 @@ pub fn local_config_path() -> Option<PathBuf> {
 /// Loads `~/.mikrus` and then merges `./.mikrus` on top of it.
 /// A profile defined in the local file replaces the global profile of the same name;
 /// profiles that only exist globally are kept.
+///
+/// # Errors
+/// Fails when an existing config file cannot be read or parsed.
 pub fn load() -> Result<Config> {
     Ok(load_all()?.merged)
 }
 
 /// Same as [`load`], but keeps the global and project-local configs separately
 /// alongside the merged result.
+///
+/// # Errors
+/// Fails when an existing config file cannot be read or parsed.
 pub fn load_all() -> Result<LoadedConfig> {
     let global_path = config_path();
     let global = match &global_path {
@@ -216,6 +231,9 @@ pub fn load_all() -> Result<LoadedConfig> {
 /// Rewrites `path` so that only `default_name` carries `default = true`; the key is
 /// removed from every other profile. Comments and formatting are preserved.
 /// Returns whether the file actually contains a profile named `default_name`.
+///
+/// # Errors
+/// Fails when `path` cannot be read, parsed or written.
 pub fn write_default_flag(path: &Path, default_name: Option<&str>) -> Result<bool> {
     let contents = std::fs::read_to_string(path)
         .with_context(|| format!("Failed to read config file {}", path.display()))?;
@@ -262,10 +280,11 @@ fn read_config(path: &PathBuf) -> Result<Config> {
 }
 
 /// If the first positional argument matches a profile name, split it out.
-/// Returns (profile_name, remaining_args_without_profile).
+/// Returns (`profile_name`, `remaining_args_without_profile`).
 ///
 /// Positional = first token after argv[0] that is not a flag (does not start with `-`).
 /// Flags before the profile name (e.g. `--json`) are preserved in place.
+#[must_use]
 pub fn extract_profile_arg(args: &[String], config: &Config) -> (Option<String>, Vec<String>) {
     if args.is_empty() {
         return (None, args.to_vec());
@@ -330,7 +349,7 @@ mod tests {
     }
 
     fn to_vec(args: &[&str]) -> Vec<String> {
-        args.iter().map(|s| s.to_string()).collect()
+        args.iter().map(std::string::ToString::to_string).collect()
     }
 
     #[test]

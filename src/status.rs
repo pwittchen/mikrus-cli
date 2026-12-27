@@ -7,6 +7,7 @@ const STATUS_LIST_PATH: &str = "/api/list";
 const HOST_LOOKUP_TEMPLATE: &str = "https://{srv}.mikrus.xyz";
 
 /// Human-readable label for a status code, as documented at <https://status.mikr.us/api>.
+#[must_use]
 pub fn status_label(code: Option<i64>) -> &'static str {
     match code {
         Some(0) => "ok",
@@ -24,6 +25,7 @@ pub struct StatusClient {
 }
 
 impl StatusClient {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             client: Client::new(),
@@ -33,6 +35,7 @@ impl StatusClient {
     }
 
     #[cfg(test)]
+    #[must_use]
     pub fn with_urls(base_url: String, host_lookup_template: String) -> Self {
         Self {
             client: Client::new(),
@@ -63,6 +66,9 @@ impl StatusClient {
 
     /// Fetch the current state of every server and service. Each item also gets a `label`
     /// (see [`status_label`]), so JSON consumers don't have to know the numeric codes.
+    ///
+    /// # Errors
+    /// Fails when the request fails or the response is not the expected JSON.
     pub async fn fetch(&self) -> Result<Value> {
         let mut value = self.get(STATUS_LIST_PATH).await?;
         let items = value
@@ -83,6 +89,9 @@ impl StatusClient {
     /// `<srv>.mikrus.xyz` serves the hosting server's certificate (e.g. CN=srv07.mikr.us), so the
     /// TLS hostname check would normally fail; we relax it for this lookup only. The cert
     /// chain is still validated.
+    ///
+    /// # Errors
+    /// Fails when the page cannot be fetched or its `<h1>` does not name a mikr.us host.
     pub async fn resolve_hosting_server(&self, user_srv: &str) -> Result<String> {
         let url = self.host_lookup_template.replace("{srv}", user_srv);
         let client = Client::builder()
@@ -104,6 +113,12 @@ impl StatusClient {
         }
         extract_hosting_server_from_html(&body)
             .ok_or_else(|| anyhow::anyhow!("Could not parse hosting server from <h1> at {url}"))
+    }
+}
+
+impl Default for StatusClient {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -160,7 +175,7 @@ mod tests {
         let value = client.fetch().await.unwrap();
         mock.assert_async().await;
 
-        assert_eq!(value["updated"], 1758790000);
+        assert_eq!(value["updated"], 1_758_790_000);
         assert_eq!(value["items"][0]["label"], "ok");
         assert_eq!(value["items"][1]["name"], "srv07");
         assert_eq!(value["items"][1]["label"], "critical");

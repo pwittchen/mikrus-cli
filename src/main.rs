@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 
@@ -72,7 +74,7 @@ enum Command {
     },
     /// Connect to the server via SSH (uses `ssh` command from profile in ~/.mikrus)
     Ssh,
-    /// Show mikr.us infrastructure status (https://status.mikr.us)
+    /// Show mikr.us infrastructure status (<https://status.mikr.us>)
     Status {
         #[command(subcommand)]
         sub: Option<StatusCommand>,
@@ -116,14 +118,14 @@ enum StatusCommand {
     Short,
 }
 
-const ASCII_LOGO: &str = r#"
+const ASCII_LOGO: &str = r"
            _ _
           (_) |
  _ __ ___  _| | ___ __ _   _ ___
 | '_ ` _ \| | |/ / '__| | | / __|
 | | | | | | |   <| |  | |_| \__ \
 |_| |_| |_|_|_|\_\_|   \__,_|___/
-"#;
+";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -139,14 +141,11 @@ async fn main() -> Result<()> {
 
     let mut cli = Cli::parse_from(args);
 
-    let command = match cli.command.take() {
-        Some(cmd) => cmd,
-        None => {
-            print!("{ASCII_LOGO}\n");
-            println!("Welcome to mikrus\n");
-            Cli::parse_from(["mikrus", "--help"]);
-            unreachable!();
-        }
+    let Some(command) = cli.command.take() else {
+        println!("{ASCII_LOGO}");
+        println!("Welcome to mikrus\n");
+        Cli::parse_from(["mikrus", "--help"]);
+        unreachable!();
     };
 
     if matches!(command, Command::Config) {
@@ -191,44 +190,7 @@ async fn main() -> Result<()> {
         _ => None,
     };
 
-    let command_name = match &command {
-        Command::Info => "info",
-        Command::Servers => "servers",
-        Command::Restart => "restart",
-        Command::Logs(_) => "logs",
-        Command::Amfetamina => "amfetamina",
-        Command::Db => "db",
-        Command::Exec { .. } => "exec",
-        Command::Stats { .. } => "stats",
-        Command::Ports => "ports",
-        Command::Cloud => "cloud",
-        Command::Domain { .. } => "domain",
-        Command::Config => unreachable!(),
-        Command::Ctx { .. } => unreachable!(),
-        Command::Ssh => unreachable!(),
-        Command::Status { .. } => unreachable!(),
-    };
-
-    let result = match command {
-        Command::Info => client.info().await,
-        Command::Servers => client.servers().await,
-        Command::Restart => client.restart().await,
-        Command::Logs(args) => client.logs(args.id.as_deref()).await,
-        Command::Amfetamina => client.amfetamina().await,
-        Command::Db => client.db().await,
-        Command::Exec { cmd } => client.exec(&cmd).await,
-        Command::Stats { .. } => client.stats().await,
-        Command::Ports => client.ports().await,
-        Command::Cloud => client.cloud().await,
-        Command::Domain { port, domain } => {
-            let domain = domain.as_deref().unwrap_or("-");
-            client.domain(&port, domain).await
-        }
-        Command::Config => unreachable!(),
-        Command::Ctx { .. } => unreachable!(),
-        Command::Ssh => unreachable!(),
-        Command::Status { .. } => unreachable!(),
-    };
+    let (command_name, result) = call_api(&client, command).await;
 
     match result {
         Ok(value) => {
@@ -251,6 +213,32 @@ async fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Run an API-backed command. Returns the name used to pick its output format, and the response.
+async fn call_api(
+    client: &MikrusClient,
+    command: Command,
+) -> (&'static str, Result<serde_json::Value>) {
+    match command {
+        Command::Info => ("info", client.info().await),
+        Command::Servers => ("servers", client.servers().await),
+        Command::Restart => ("restart", client.restart().await),
+        Command::Logs(args) => ("logs", client.logs(args.id.as_deref()).await),
+        Command::Amfetamina => ("amfetamina", client.amfetamina().await),
+        Command::Db => ("db", client.db().await),
+        Command::Exec { cmd } => ("exec", client.exec(&cmd).await),
+        Command::Stats { .. } => ("stats", client.stats().await),
+        Command::Ports => ("ports", client.ports().await),
+        Command::Cloud => ("cloud", client.cloud().await),
+        Command::Domain { port, domain } => {
+            let domain = domain.as_deref().unwrap_or("-");
+            ("domain", client.domain(&port, domain).await)
+        }
+        Command::Config | Command::Ctx { .. } | Command::Ssh | Command::Status { .. } => {
+            unreachable!("handled in main before the API client is created")
+        }
+    }
 }
 
 /// Resolve `(srv, key)` using priority:
@@ -295,7 +283,11 @@ fn resolve_credentials(
         unreachable!();
     }
 
-    let names: Vec<&str> = config.servers.keys().map(|s| s.as_str()).collect();
+    let names: Vec<&str> = config
+        .servers
+        .keys()
+        .map(std::string::String::as_str)
+        .collect();
     anyhow::bail!(
         "Multiple profiles configured in ~/.mikrus ({}). Specify one: mikrus <profile> <command>",
         names.join(", ")
@@ -320,7 +312,11 @@ fn resolve_profile<'a>(
     if config.servers.is_empty() {
         anyhow::bail!("No profiles configured in ~/.mikrus");
     }
-    let names: Vec<&str> = config.servers.keys().map(|s| s.as_str()).collect();
+    let names: Vec<&str> = config
+        .servers
+        .keys()
+        .map(std::string::String::as_str)
+        .collect();
     anyhow::bail!(
         "Multiple profiles configured in ~/.mikrus ({}). Specify one: mikrus <profile> ssh",
         names.join(", ")
@@ -571,14 +567,19 @@ fn format_ctx_row(
         row.push_str("  (default)");
     }
     if let Some(note) = note {
-        row.push_str(&format!("  ({note})"));
+        let _ = write!(row, "  ({note})");
     }
     row
 }
 
 /// `mikrus ctx switch [NAME]` — mark another server as the default one and persist it.
 fn run_ctx_switch(loaded: &LoadedConfig, name: Option<&str>) -> Result<()> {
-    let names: Vec<&str> = loaded.merged.servers.keys().map(|s| s.as_str()).collect();
+    let names: Vec<&str> = loaded
+        .merged
+        .servers
+        .keys()
+        .map(std::string::String::as_str)
+        .collect();
 
     if names.is_empty() {
         anyhow::bail!(
@@ -605,13 +606,14 @@ fn run_ctx_switch(loaded: &LoadedConfig, name: Option<&str>) -> Result<()> {
             }
             name.to_string()
         }
-        None => match prompt_for_server(loaded, &names, current)? {
-            Some(name) => name,
-            None => {
+        None => {
+            if let Some(name) = prompt_for_server(loaded, &names, current)? {
+                name
+            } else {
                 println!("Cancelled — the default server is unchanged.");
                 return Ok(());
             }
-        },
+        }
     };
 
     let outcome = loaded.switch_default(&target)?;
@@ -1100,7 +1102,12 @@ mod tests {
             merged: make_config(&[("marek245", "srv12345", "k"), ("prod", "srv67890", "k")]),
             ..LoadedConfig::default()
         };
-        let names: Vec<&str> = loaded.merged.servers.keys().map(|s| s.as_str()).collect();
+        let names: Vec<&str> = loaded
+            .merged
+            .servers
+            .keys()
+            .map(std::string::String::as_str)
+            .collect();
         let items = server_menu_items(&loaded, &names, Some("prod"));
         assert_eq!(
             items,

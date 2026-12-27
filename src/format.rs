@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use serde_json::Value;
 
 use crate::status::status_label;
@@ -6,11 +8,10 @@ use crate::status::status_label;
 fn section_label(key: &str) -> &str {
     match key {
         "free" => "Memory",
-        "df" => "Disk",
         "uptime" => "Uptime",
         "ps" => "Processes",
         "ram" | "RAM" => "RAM",
-        "dysk" | "disk" | "Disk" => "Disk",
+        "df" | "dysk" | "disk" | "Disk" => "Disk",
         "hdd" | "HDD" => "HDD",
         "cpu" | "CPU" => "CPU",
         "swap" | "Swap" => "Swap",
@@ -21,26 +22,32 @@ fn section_label(key: &str) -> &str {
 /// Try to extract a percentage (0-100) from a string like "50%", "128/256MB (50%)", etc.
 fn extract_percentage(s: &str) -> Option<f64> {
     // Look for pattern like (XX%) or (XX.X%)
-    if let Some(start) = s.rfind('(') {
-        if let Some(end) = s[start..].find("%)") {
-            let num_str = &s[start + 1..start + end];
-            if let Ok(pct) = num_str.trim().parse::<f64>() {
-                return Some(pct);
-            }
+    if let Some(start) = s.rfind('(')
+        && let Some(end) = s[start..].find("%)")
+    {
+        let num_str = &s[start + 1..start + end];
+        if let Ok(pct) = num_str.trim().parse::<f64>() {
+            return Some(pct);
         }
     }
     // Look for trailing XX% pattern
     for word in s.split_whitespace().rev() {
-        if let Some(num_str) = word.strip_suffix('%') {
-            if let Ok(pct) = num_str.parse::<f64>() {
-                return Some(pct);
-            }
+        if let Some(num_str) = word.strip_suffix('%')
+            && let Ok(pct) = num_str.parse::<f64>()
+        {
+            return Some(pct);
         }
     }
     None
 }
 
 /// Render a progress bar: [████████░░░░░░░░] XX%
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "`pct` is clamped to 0-100 and `width` is a small terminal width"
+)]
 fn progress_bar(percentage: f64, width: usize) -> String {
     let pct = percentage.clamp(0.0, 100.0);
     let filled = ((pct / 100.0) * width as f64).round() as usize;
@@ -56,21 +63,23 @@ fn progress_bar(percentage: f64, width: usize) -> String {
 
     format!(
         "[{}{}] {:5.1}%",
-        std::iter::repeat(bar_char).take(filled).collect::<String>(),
-        std::iter::repeat('\u{2591}')
-            .take(empty)
-            .collect::<String>(),
+        std::iter::repeat_n(bar_char, filled).collect::<String>(),
+        std::iter::repeat_n('\u{2591}', empty).collect::<String>(),
         pct
     )
 }
 
 /// Format MiB value to human-readable string.
 /// The mikr.us API returns `free -m` output, so values are already in MiB.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "display only, one decimal place"
+)]
 fn format_mib(mib: u64) -> String {
     if mib >= 1024 {
         format!("{:.1} GB", mib as f64 / 1024.0)
     } else {
-        format!("{} MB", mib)
+        format!("{mib} MB")
     }
 }
 
@@ -105,6 +114,10 @@ fn val_to_string(val: &Value) -> String {
 }
 
 /// Format `free` command output: parse Mem/Swap lines and show progress bars.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "display only, one decimal place"
+)]
 fn format_free_section(out: &mut String, raw: &str, truncate_width: usize) {
     out.push_str("\nMemory\n");
 
@@ -166,7 +179,7 @@ fn format_df_section(out: &mut String, raw: &str, truncate_width: usize) {
                 let mount = parts[parts.len() - 1];
                 push_line(
                     out,
-                    &format!("  {:6} {}  {} / {}", mount, bar, used, size),
+                    &format!("  {mount:6} {bar}  {used} / {size}"),
                     truncate_width,
                 );
             } else {
@@ -216,12 +229,11 @@ fn format_cpu_section(out: &mut String, raw: &str, truncate_width: usize) {
             continue;
         }
         // Data line — extract %CPU value
-        if let Some(idx) = cpu_col_idx {
-            if let Some(val_str) = parts.get(idx) {
-                if let Ok(val) = val_str.parse::<f64>() {
-                    total_cpu += val;
-                }
-            }
+        if let Some(idx) = cpu_col_idx
+            && let Some(val_str) = parts.get(idx)
+            && let Ok(val) = val_str.parse::<f64>()
+        {
+            total_cpu += val;
         }
     }
 
@@ -244,7 +256,7 @@ fn format_ps_section(out: &mut String, raw: &str, truncate_width: usize) {
 /// Generic section for unknown keys — show a bar if a percentage is found.
 fn format_generic_section(out: &mut String, key: &str, raw: &str, truncate_width: usize) {
     let label = section_label(key);
-    out.push_str(&format!("\n{label}\n"));
+    let _ = writeln!(out, "\n{label}");
 
     for line in raw.lines() {
         let trimmed = line.trim();
@@ -259,7 +271,7 @@ fn format_generic_section(out: &mut String, key: &str, raw: &str, truncate_width
     }
 }
 
-/// Convert a snake_case key to a human-readable label: `server_id` → `Server Id`.
+/// Convert a `snake_case` key to a human-readable label: `server_id` → `Server Id`.
 fn humanize_key(key: &str) -> String {
     if key.is_empty() {
         return String::new();
@@ -294,27 +306,32 @@ fn format_scalar(val: &Value) -> String {
 fn format_object(map: &serde_json::Map<String, Value>, indent: usize) -> String {
     let prefix = " ".repeat(indent);
     let labels: Vec<String> = map.keys().map(|k| humanize_key(k)).collect();
-    let max_label = labels.iter().map(|l| l.len()).max().unwrap_or(0);
+    let max_label = labels
+        .iter()
+        .map(std::string::String::len)
+        .max()
+        .unwrap_or(0);
 
     let mut out = String::new();
     for (label, (_key, val)) in labels.iter().zip(map.iter()) {
         match val {
             Value::Object(inner) => {
-                out.push_str(&format!("{prefix}{label}:\n"));
+                let _ = writeln!(out, "{prefix}{label}:");
                 out.push_str(&format_object(inner, indent + 2));
             }
             Value::Array(arr) => {
-                out.push_str(&format!("{prefix}{label}:\n"));
+                let _ = writeln!(out, "{prefix}{label}:");
                 out.push_str(&format_array(arr, indent + 2));
             }
             _ => {
                 let value_str = format_scalar(val);
-                out.push_str(&format!(
-                    "{prefix}{:<width$}  {}\n",
+                let _ = writeln!(
+                    out,
+                    "{prefix}{:<width$}  {}",
                     format!("{label}:"),
                     value_str,
                     width = max_label + 1
-                ));
+                );
             }
         }
     }
@@ -329,7 +346,7 @@ fn format_array(arr: &[Value], indent: usize) -> String {
     }
 
     let mut out = String::new();
-    let all_objects = arr.iter().all(|v| v.is_object());
+    let all_objects = arr.iter().all(serde_json::Value::is_object);
 
     if all_objects {
         for (i, item) in arr.iter().enumerate() {
@@ -341,16 +358,16 @@ fn format_array(arr: &[Value], indent: usize) -> String {
                 let inner = format_object(map, 0);
                 for (j, line) in inner.lines().enumerate() {
                     if j == 0 {
-                        out.push_str(&format!("{num_prefix}{line}\n"));
+                        let _ = writeln!(out, "{num_prefix}{line}");
                     } else {
-                        out.push_str(&format!("{}{line}\n", " ".repeat(num_prefix.len())));
+                        let _ = writeln!(out, "{}{line}", " ".repeat(num_prefix.len()));
                     }
                 }
             }
         }
     } else {
         for item in arr {
-            out.push_str(&format!("{prefix}{}\n", format_scalar(item)));
+            let _ = writeln!(out, "{prefix}{}", format_scalar(item));
         }
     }
     out
@@ -375,16 +392,15 @@ fn flatten_log_value(val: &Value) -> Option<String> {
         }
         Value::Number(n) => Some(n.to_string()),
         Value::Bool(b) => Some(if *b { "Yes" } else { "No" }.to_string()),
-        Value::Null | _ => None,
+        _ => None,
     }
 }
 
 /// Extract columns from a single log entry.
 /// The "output" key is shown without a label; all other keys get a `Key: value` label.
 fn log_entry_columns(value: &Value) -> Vec<String> {
-    let map = match value {
-        Value::Object(map) => map,
-        _ => return vec![format_scalar(value)],
+    let Value::Object(map) = value else {
+        return vec![format_scalar(value)];
     };
 
     let mut cols: Vec<String> = Vec::new();
@@ -399,12 +415,12 @@ fn log_entry_columns(value: &Value) -> Vec<String> {
     ];
 
     for &(key, label) in column_defs {
-        if let Some(val) = map.get(key) {
-            if let Some(s) = flatten_log_value(val) {
-                match label {
-                    Some(l) => cols.push(format!("{l}: {s}")),
-                    None => cols.push(s),
-                }
+        if let Some(val) = map.get(key)
+            && let Some(s) = flatten_log_value(val)
+        {
+            match label {
+                Some(l) => cols.push(format!("{l}: {s}")),
+                None => cols.push(s),
             }
         }
     }
@@ -421,7 +437,7 @@ fn format_log_entries_aligned(entries: &[Value]) -> String {
     let rows: Vec<Vec<String>> = entries.iter().map(log_entry_columns).collect();
 
     // Compute max width per column position.
-    let max_cols = rows.iter().map(|r| r.len()).max().unwrap_or(0);
+    let max_cols = rows.iter().map(std::vec::Vec::len).max().unwrap_or(0);
     let mut col_widths: Vec<usize> = vec![0; max_cols];
     for row in &rows {
         for (i, col) in row.iter().enumerate() {
@@ -438,7 +454,7 @@ fn format_log_entries_aligned(entries: &[Value]) -> String {
             }
             // Pad all columns except the last one.
             if i + 1 < row.len() {
-                line.push_str(&format!("{:<width$}", col, width = col_widths[i]));
+                let _ = write!(line, "{:<width$}", col, width = col_widths[i]);
             } else {
                 line.push_str(col);
             }
@@ -450,6 +466,7 @@ fn format_log_entries_aligned(entries: &[Value]) -> String {
 }
 
 /// Format log entries in a condensed one-line-per-entry format with aligned columns.
+#[must_use]
 pub fn format_logs_short(value: &Value) -> String {
     let entries = match value {
         Value::Array(arr) => arr.as_slice(),
@@ -481,10 +498,10 @@ fn split_kv(line: &str) -> Option<(&str, &str)> {
 ///
 /// The API returns an object like `{"mongo": "Login: x\nHaslo: y\n...", "psql": "..."}`.
 /// Each value is a multi-line string containing `Key: value` pairs.
+#[must_use]
 pub fn format_db(value: &Value) -> String {
-    let map = match value {
-        Value::Object(map) => map,
-        _ => return format_value(value, "db"),
+    let Value::Object(map) = value else {
+        return format_value(value, "db");
     };
 
     // Collect all sections as (header, Vec<(key, value) | plain line>).
@@ -497,10 +514,7 @@ pub fn format_db(value: &Value) -> String {
         let lines: Vec<(String, String)> = raw
             .lines()
             .filter(|l| !l.trim().is_empty())
-            .filter_map(|line| match split_kv(line) {
-                Some((k, v)) => Some((k.to_string(), v.to_string())),
-                None => None,
-            })
+            .filter_map(|line| split_kv(line).map(|(k, v)| (k.to_string(), v.to_string())))
             .collect();
         sections.push((header, lines));
     }
@@ -519,15 +533,16 @@ pub fn format_db(value: &Value) -> String {
         if i > 0 {
             out.push('\n');
         }
-        out.push_str(&header);
+        out.push_str(header);
         out.push('\n');
         for (key, val) in lines {
-            out.push_str(&format!(
-                "  {:<width$}  {}\n",
+            let _ = writeln!(
+                out,
+                "  {:<width$}  {}",
                 format!("{key}:"),
                 val,
                 width = max_key + 1
-            ));
+            );
         }
     }
     out
@@ -623,17 +638,18 @@ pub fn format_status(value: &Value, user_srvs: &[String], colorize: bool) -> Str
             out.push('\n');
         }
         if colorize {
-            out.push_str(&format!("{ANSI_BOLD}{title}{ANSI_RESET}\n"));
+            let _ = writeln!(out, "{ANSI_BOLD}{title}{ANSI_RESET}");
         } else {
-            out.push_str(&format!("{title}\n"));
+            let _ = writeln!(out, "{title}");
         }
         for item in group {
             let is_user = user_set.contains(&status_item_name(item).to_lowercase());
             let marker = if is_user { "→" } else { " " };
-            out.push_str(&format!(
+            let _ = write!(
+                out,
                 "  {marker} {}",
                 status_line(item, width, is_user, colorize)
-            ));
+            );
         }
     }
     out
@@ -674,20 +690,20 @@ pub fn format_status_short(value: &Value, user_srvs: &[String], colorize: bool) 
 /// Special cases:
 /// - `exec` command: if the response has an `"output"` key, print just that value.
 /// - Otherwise delegates to the appropriate renderer based on JSON type.
+#[must_use]
 pub fn format_value(value: &Value, command: &str) -> String {
     // Special case: exec command with "output" key
-    if command == "exec" {
-        if let Value::Object(map) = value {
-            if let Some(output) = map.get("output") {
-                let text = format_scalar(output);
-                // Trim trailing whitespace but ensure trailing newline
-                let trimmed = text.trim_end();
-                if trimmed.is_empty() {
-                    return String::new();
-                }
-                return format!("{trimmed}\n");
-            }
+    if command == "exec"
+        && let Value::Object(map) = value
+        && let Some(output) = map.get("output")
+    {
+        let text = format_scalar(output);
+        // Trim trailing whitespace but ensure trailing newline
+        let trimmed = text.trim_end();
+        if trimmed.is_empty() {
+            return String::new();
         }
+        return format!("{trimmed}\n");
     }
 
     match value {
@@ -702,6 +718,7 @@ pub fn format_value(value: &Value, command: &str) -> String {
 
 /// Format the stats API response as a human-readable string.
 /// If `truncate_width` is non-zero, long lines are cut and end with "...".
+#[must_use]
 pub fn format_stats(value: &Value, truncate_width: usize) -> String {
     let mut out = String::new();
 
@@ -1208,8 +1225,7 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
             .collect();
         assert_eq!(
             value_positions[0], value_positions[1],
-            "values should be aligned: {:?}",
-            lines
+            "values should be aligned: {lines:?}"
         );
     }
 
@@ -1292,7 +1308,7 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
             .lines()
             .filter(|l| l.starts_with("  ") && l.contains(':'))
             .collect();
-        assert!(!kv_lines.is_empty());
+        assert_ne!(kv_lines, [] as [&str; 0]);
         let value_positions: Vec<usize> = kv_lines
             .iter()
             .map(|l| {
@@ -1304,9 +1320,7 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
             .collect();
         assert!(
             value_positions.windows(2).all(|w| w[0] == w[1]),
-            "values not aligned: positions {:?}\n{}",
-            value_positions,
-            output
+            "values not aligned: positions {value_positions:?}\n{output}"
         );
     }
 
@@ -1318,8 +1332,7 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         let output = format_db(&val);
         assert!(
             !output.contains("Baza zalozona"),
-            "plain lines should be skipped: {:?}",
-            output
+            "plain lines should be skipped: {output:?}"
         );
         assert!(output.contains("Login:"));
         assert!(output.contains("user123"));
@@ -1336,14 +1349,14 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         let output = format_logs_short(&val);
         let lines: Vec<&str> = output.lines().collect();
         assert_eq!(lines.len(), 2);
-        assert!(lines[0].contains("1"));
+        assert!(lines[0].contains('1'));
         assert!(lines[0].contains("restart"));
         assert!(
             !lines[0].contains("Task:"),
             "task should have no label: {:?}",
             lines[0]
         );
-        assert!(lines[1].contains("2"));
+        assert!(lines[1].contains('2'));
         // "id" field should have no label
         assert!(
             !lines[0].contains("Id:"),
@@ -1365,12 +1378,11 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
             {"id": 1, "task": "restart"}
         ]});
         let output = format_logs_short(&val);
-        assert!(output.contains("1"));
+        assert!(output.contains('1'));
         assert!(output.contains("restart"));
         assert!(
             !output.contains("Id:"),
-            "id should have no label: {:?}",
-            output
+            "id should have no label: {output:?}"
         );
     }
 
@@ -1410,8 +1422,7 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         assert_eq!(
             lines.len(),
             1,
-            "each log entry must be a single line, got: {:?}",
-            lines
+            "each log entry must be a single line, got: {lines:?}"
         );
         assert!(lines[0].contains("line1 line2 line3"));
     }
@@ -1424,13 +1435,11 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         let output = format_logs_short(&val);
         assert!(
             !output.contains("output"),
-            "output field should be skipped: {:?}",
-            output
+            "output field should be skipped: {output:?}"
         );
         assert!(
             !output.contains("some output"),
-            "output value should be skipped: {:?}",
-            output
+            "output value should be skipped: {output:?}"
         );
     }
 
@@ -1443,13 +1452,11 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         assert!(output.contains("done: 2024-01-15"));
         assert!(
             !output.contains("Extra"),
-            "fields after when_done should be hidden: {:?}",
-            output
+            "fields after when_done should be hidden: {output:?}"
         );
         assert!(
             !output.contains("hidden"),
-            "fields after when_done should be hidden: {:?}",
-            output
+            "fields after when_done should be hidden: {output:?}"
         );
     }
 
@@ -1467,13 +1474,11 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         let first_pipe: Vec<usize> = lines.iter().map(|l| l.find('|').unwrap()).collect();
         assert_eq!(
             first_pipe[0], first_pipe[1],
-            "first pipe not aligned: {:?}",
-            lines
+            "first pipe not aligned: {lines:?}"
         );
         assert_eq!(
             first_pipe[1], first_pipe[2],
-            "first pipe not aligned: {:?}",
-            lines
+            "first pipe not aligned: {lines:?}"
         );
         // All second "|" should be at the same position
         let second_pipe: Vec<usize> = lines
@@ -1482,13 +1487,11 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
             .collect();
         assert_eq!(
             second_pipe[0], second_pipe[1],
-            "second pipe not aligned: {:?}",
-            lines
+            "second pipe not aligned: {lines:?}"
         );
         assert_eq!(
             second_pipe[1], second_pipe[2],
-            "second pipe not aligned: {:?}",
-            lines
+            "second pipe not aligned: {lines:?}"
         );
     }
 
@@ -1497,7 +1500,7 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
     fn sample_status() -> Value {
         json!({
             "ok": true,
-            "updated": 1758790000,
+            "updated": 1_758_790_000,
             "items": [
                 {"name": "panel", "type": "service", "status": 4},
                 {"name": "mystery", "type": "service"},
@@ -1588,8 +1591,7 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         let up_positions: Vec<usize> = lines.iter().map(|l| l.find("ok").unwrap()).collect();
         assert_eq!(
             up_positions[0], up_positions[1],
-            "labels not aligned: {:?}",
-            lines
+            "labels not aligned: {lines:?}"
         );
     }
 
@@ -1599,7 +1601,7 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         let user = vec!["srv07".to_string()];
         let out = format_status_short(&val, &user, false);
         let lines: Vec<&str> = out.lines().collect();
-        assert_eq!(lines.len(), 1, "expected single line, got: {:?}", lines);
+        assert_eq!(lines.len(), 1, "expected single line, got: {lines:?}");
         assert!(lines[0].contains("srv07"));
         assert!(lines[0].contains("ok"));
         assert!(lines[0].contains('\u{25CF}'));
@@ -1669,17 +1671,15 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
             {"id": 1, "task": "test", "unknown_field": "ignored", "output": "also ignored"}
         ]);
         let output = format_logs_short(&val);
-        assert!(output.contains("1"));
+        assert!(output.contains('1'));
         assert!(output.contains("test"));
         assert!(
             !output.contains("ignored"),
-            "unknown fields should be skipped: {:?}",
-            output
+            "unknown fields should be skipped: {output:?}"
         );
         assert!(
             !output.contains("Unknown"),
-            "unknown fields should be skipped: {:?}",
-            output
+            "unknown fields should be skipped: {output:?}"
         );
     }
 }
