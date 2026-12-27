@@ -503,6 +503,10 @@ pub fn format_db(value: &Value) -> String {
     let Value::Object(map) = value else {
         return format_value(value, "db");
     };
+    // E.g. `{"error": "nie znaleziono baz danych"}` when the server has no databases.
+    if map.contains_key("error") {
+        return format_value(value, "db");
+    }
 
     // Collect all sections as (header, Vec<(key, value) | plain line>).
     // A line without `: ` is stored with an empty key.
@@ -1493,6 +1497,12 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
             second_pipe[1], second_pipe[2],
             "second pipe not aligned: {lines:?}"
         );
+    }
+
+    #[test]
+    fn test_format_db_shows_api_error_message() {
+        let val = json!({"error": "nie znaleziono baz danych"});
+        assert_eq!(format_db(&val), "Error:  nie znaleziono baz danych\n");
     }
 
     // --- Tests for status formatting ---
