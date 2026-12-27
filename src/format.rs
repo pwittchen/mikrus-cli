@@ -1,5 +1,7 @@
 use serde_json::Value;
 
+use crate::status::status_label;
+
 /// Section label for known stats keys.
 fn section_label(key: &str) -> &str {
     match key {
@@ -536,16 +538,16 @@ const ANSI_BLUE: &str = "\x1b[34m";
 const ANSI_GRAY: &str = "\x1b[90m";
 const ANSI_BOLD: &str = "\x1b[1m";
 
-/// Map an Uptime Kuma status code to a (color, label) pair.
-/// 0 = down, 1 = up, 2 = pending, 3 = maintenance, anything else = unknown.
+/// Map a status.mikr.us status code to a (color, label) pair.
 fn status_color_label(status: Option<i64>) -> (&'static str, &'static str) {
-    match status {
-        Some(1) => (ANSI_GREEN, "up"),
-        Some(0) => (ANSI_RED, "down"),
-        Some(2) => (ANSI_YELLOW, "pending"),
-        Some(3) => (ANSI_BLUE, "maintenance"),
-        _ => (ANSI_GRAY, "unknown"),
-    }
+    let color = match status {
+        Some(0) => ANSI_GREEN,
+        Some(1) => ANSI_YELLOW,
+        Some(2) => ANSI_RED,
+        Some(4) => ANSI_BLUE,
+        _ => ANSI_GRAY,
+    };
+    (color, status_label(status))
 }
 
 /// Render a colored "●" dot for the given status code.
@@ -558,165 +560,106 @@ fn status_dot(status: Option<i64>, colorize: bool) -> String {
     }
 }
 
-/// Look up the most recent heartbeat status for a given monitor id.
-fn last_heartbeat_status(
-    heartbeats: Option<&serde_json::Map<String, Value>>,
-    monitor_id: i64,
-) -> Option<i64> {
-    heartbeats?
-        .get(&monitor_id.to_string())?
-        .as_array()?
-        .last()?
-        .get("status")?
-        .as_i64()
-}
-
-/// Format the status page response: groups of monitors with colored status dots.
-/// Monitors whose name matches any entry in `user_srvs` (case-insensitive, trimmed)
-/// are bolded and prefixed with `→`.
-pub fn format_status(value: &Value, user_srvs: &[String], colorize: bool) -> String {
-    let user_set: std::collections::HashSet<String> = user_srvs
+/// Lowercased, trimmed server names for matching against the status list.
+fn status_user_set(user_srvs: &[String]) -> std::collections::HashSet<String> {
+    user_srvs
         .iter()
         .map(|s| s.trim().to_lowercase())
         .filter(|s| !s.is_empty())
-        .collect();
+        .collect()
+}
 
-    let groups = match value.get("publicGroupList").and_then(|v| v.as_array()) {
-        Some(g) => g,
-        None => return "(no status data)\n".to_string(),
+/// Trimmed name of a status item, or `?` when missing.
+fn status_item_name(item: &Value) -> &str {
+    item.get("name").and_then(Value::as_str).unwrap_or("?").trim()
+}
+
+/// Render `<dot> <name><padding>  <label>` for one status item.
+fn status_line(item: &Value, width: usize, bold: bool, colorize: bool) -> String {
+    let name = status_item_name(item);
+    let code = item.get("status").and_then(Value::as_i64);
+    let dot = status_dot(code, colorize);
+    let (_, label) = status_color_label(code);
+    let pad = " ".repeat(width.saturating_sub(name.chars().count()));
+    let name = if bold && colorize {
+        format!("{ANSI_BOLD}{name}{ANSI_RESET}")
+    } else {
+        name.to_string()
     };
+    format!("{dot} {name}{pad}  {label}\n")
+}
 
-    let heartbeats = value.get("heartbeatList").and_then(|v| v.as_object());
-
-    let mut out = String::new();
-
-    if let Some(incident) = value.get("incident") {
-        if !incident.is_null() {
-            if let Some(title) = incident.get("title").and_then(|v| v.as_str()) {
-                out.push_str(&format!("Incident: {title}\n\n"));
-            }
-        }
-    }
-
-    let max_name = groups
+/// Format the status list: services, then servers, with colored status dots.
+/// Items whose name matches any entry in `user_srvs` (case-insensitive, trimmed)
+/// are bolded and prefixed with `→`.
+pub fn format_status(value: &Value, user_srvs: &[String], colorize: bool) -> String {
+    let user_set = status_user_set(user_srvs);
+    let items = match value.get("items").and_then(Value::as_array) {
+        Some(items) if !items.is_empty() => items,
+        _ => return "(no status data)\n".to_string(),
+    };
+    let width = items
         .iter()
-        .filter_map(|g| g.get("monitorList").and_then(|v| v.as_array()))
-        .flat_map(|monitors| monitors.iter())
-        .filter_map(|m| m.get("name").and_then(|v| v.as_str()))
-        .map(|n| n.trim().chars().count())
+        .map(|i| status_item_name(i).chars().count())
         .max()
         .unwrap_or(0);
 
-    for (gi, group) in groups.iter().enumerate() {
-        let group_name = group
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
-        let monitors = match group.get("monitorList").and_then(|v| v.as_array()) {
-            Some(m) => m,
-            None => continue,
-        };
+    let (servers, services): (Vec<&Value>, Vec<&Value>) = items
+        .iter()
+        .partition(|i| i.get("type").and_then(Value::as_str) == Some("server"));
 
-        if gi > 0 {
+    let mut out = String::new();
+    for (title, group) in [("Services", services), ("Servers", servers)] {
+        if group.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
             out.push('\n');
         }
         if colorize {
-            out.push_str(&format!("{ANSI_BOLD}{group_name}{ANSI_RESET}\n"));
+            out.push_str(&format!("{ANSI_BOLD}{title}{ANSI_RESET}\n"));
         } else {
-            out.push_str(&format!("{group_name}\n"));
+            out.push_str(&format!("{title}\n"));
         }
-
-        for monitor in monitors {
-            let id = monitor.get("id").and_then(|v| v.as_i64());
-            let raw_name = monitor.get("name").and_then(|v| v.as_str()).unwrap_or("?");
-            let name = raw_name.trim();
-            let status_code = id.and_then(|i| last_heartbeat_status(heartbeats, i));
-            let dot = status_dot(status_code, colorize);
-            let (_, label) = status_color_label(status_code);
-
-            let is_user = user_set.contains(&name.to_lowercase());
+        for item in group {
+            let is_user = user_set.contains(&status_item_name(item).to_lowercase());
             let marker = if is_user { "→" } else { " " };
-            let display_name = if is_user && colorize {
-                format!("{ANSI_BOLD}{name}{ANSI_RESET}")
-            } else {
-                name.to_string()
-            };
-            let pad: String = std::iter::repeat(' ')
-                .take(max_name.saturating_sub(name.chars().count()))
-                .collect();
-
-            out.push_str(&format!("  {marker} {dot} {display_name}{pad}  {label}\n"));
+            out.push_str(&format!(
+                "  {marker} {}",
+                status_line(item, width, is_user, colorize)
+            ));
         }
     }
-
     out
 }
 
-/// Condensed status output: one line per monitor matching `user_srvs`.
-/// Format: `● srvNN  up`. Returns an informative message if no match was found.
+/// Condensed status output: one line per item matching `user_srvs`.
+/// Format: `● srvNN  ok`. Returns an informative message if no match was found.
 pub fn format_status_short(value: &Value, user_srvs: &[String], colorize: bool) -> String {
-    let user_set: std::collections::HashSet<String> = user_srvs
-        .iter()
-        .map(|s| s.trim().to_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
-
+    let user_set = status_user_set(user_srvs);
     if user_set.is_empty() {
         return "(no server selected — configure a profile in ~/.mikrus or pass --srv)\n".to_string();
     }
-
-    let groups = match value.get("publicGroupList").and_then(|v| v.as_array()) {
-        Some(g) => g,
-        None => return "(no status data)\n".to_string(),
+    let items = match value.get("items").and_then(Value::as_array) {
+        Some(items) if !items.is_empty() => items,
+        _ => return "(no status data)\n".to_string(),
     };
-    let heartbeats = value.get("heartbeatList").and_then(|v| v.as_object());
-
-    let mut matched: Vec<(String, Option<i64>)> = Vec::new();
-    for group in groups {
-        let monitors = match group.get("monitorList").and_then(|v| v.as_array()) {
-            Some(m) => m,
-            None => continue,
-        };
-        for monitor in monitors {
-            let name = monitor
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim();
-            if user_set.contains(&name.to_lowercase()) {
-                let id = monitor.get("id").and_then(|v| v.as_i64());
-                let status = id.and_then(|i| last_heartbeat_status(heartbeats, i));
-                matched.push((name.to_string(), status));
-            }
-        }
-    }
-
-    if matched.is_empty() {
-        return "(no matching monitors on the status page)\n".to_string();
-    }
-
-    let max_name = matched
+    let matched: Vec<&Value> = items
         .iter()
-        .map(|(n, _)| n.chars().count())
+        .filter(|i| user_set.contains(&status_item_name(i).to_lowercase()))
+        .collect();
+    if matched.is_empty() {
+        return "(no matching servers on the status page)\n".to_string();
+    }
+    let width = matched
+        .iter()
+        .map(|i| status_item_name(i).chars().count())
         .max()
         .unwrap_or(0);
-
-    let mut out = String::new();
-    for (name, status_code) in &matched {
-        let dot = status_dot(*status_code, colorize);
-        let (_, label) = status_color_label(*status_code);
-        let pad: String = std::iter::repeat(' ')
-            .take(max_name.saturating_sub(name.chars().count()))
-            .collect();
-        let display_name = if colorize {
-            format!("{ANSI_BOLD}{name}{ANSI_RESET}")
-        } else {
-            name.clone()
-        };
-        out.push_str(&format!("{dot} {display_name}{pad}  {label}\n"));
-    }
-    out
+    matched
+        .iter()
+        .map(|i| status_line(i, width, true, colorize))
+        .collect()
 }
 
 /// Format a JSON API response as human-readable text.
@@ -1495,30 +1438,15 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
 
     fn sample_status() -> Value {
         json!({
-            "publicGroupList": [
-                {
-                    "id": 2,
-                    "name": "Serwery",
-                    "monitorList": [
-                        {"id": 9, "name": "srv07"},
-                        {"id": 10, "name": "srv08"},
-                        {"id": 11, "name": "srv19 "}
-                    ]
-                },
-                {
-                    "id": 3,
-                    "name": "Usługi",
-                    "monitorList": [
-                        {"id": 99, "name": "panel"}
-                    ]
-                }
-            ],
-            "heartbeatList": {
-                "9":  [{"status": 1, "time": "t", "msg": "", "ping": 25}],
-                "10": [{"status": 0, "time": "t", "msg": "", "ping": null}],
-                "11": [{"status": 2, "time": "t", "msg": "", "ping": 1}]
-            },
-            "incident": null
+            "ok": true,
+            "updated": 1758790000,
+            "items": [
+                {"name": "panel", "type": "service", "status": 4},
+                {"name": "mystery", "type": "service"},
+                {"name": "srv07", "type": "server", "status": 0},
+                {"name": "srv08", "type": "server", "status": 2},
+                {"name": "srv19 ", "type": "server", "status": 1}
+            ]
         })
     }
 
@@ -1526,12 +1454,12 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
     fn test_format_status_groups_and_dots() {
         let val = sample_status();
         let out = format_status(&val, &[], false);
-        assert!(out.contains("Serwery"));
-        assert!(out.contains("Usługi"));
+        assert!(out.contains("Servers"));
+        assert!(out.contains("Services"));
         assert!(out.contains("srv07"));
-        assert!(out.contains("up"));
-        assert!(out.contains("down"));
-        assert!(out.contains("pending"));
+        assert!(out.contains("ok"));
+        assert!(out.contains("critical"));
+        assert!(out.contains("alert"));
         assert!(out.contains("unknown"));
         assert!(out.contains('\u{25CF}'));
     }
@@ -1543,7 +1471,8 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         assert!(out.contains(ANSI_GREEN), "missing green: {out}");
         assert!(out.contains(ANSI_RED), "missing red: {out}");
         assert!(out.contains(ANSI_YELLOW), "missing yellow: {out}");
-        assert!(out.contains(ANSI_GRAY), "missing gray (panel has no heartbeat)");
+        assert!(out.contains(ANSI_BLUE), "missing blue: {out}");
+        assert!(out.contains(ANSI_GRAY), "missing gray (mystery has no status)");
     }
 
     #[test]
@@ -1574,52 +1503,22 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
     }
 
     #[test]
-    fn test_format_status_handles_missing_groups() {
-        let val = json!({"publicGroupList": null, "heartbeatList": {}});
+    fn test_format_status_handles_missing_items() {
+        let val = json!({"items": null});
         let out = format_status(&val, &[], false);
         assert!(out.contains("no status data"));
     }
 
     #[test]
-    fn test_format_status_unknown_when_no_heartbeats() {
-        let val = json!({
-            "publicGroupList": [{"id": 1, "name": "G", "monitorList": [{"id": 1, "name": "x"}]}],
-            "heartbeatList": {}
-        });
-        let out = format_status(&val, &[], false);
-        assert!(out.contains("unknown"));
-    }
-
-    #[test]
-    fn test_format_status_shows_incident_title() {
-        let val = json!({
-            "publicGroupList": [],
-            "heartbeatList": {},
-            "incident": {"title": "Database outage"}
-        });
-        let out = format_status(&val, &[], false);
-        assert!(out.contains("Incident: Database outage"));
-    }
-
-    #[test]
     fn test_format_status_aligns_monitor_names() {
-        let val = json!({
-            "publicGroupList": [{
-                "id": 1, "name": "G",
-                "monitorList": [
-                    {"id": 1, "name": "a"},
-                    {"id": 2, "name": "longer-name"}
-                ]
-            }],
-            "heartbeatList": {
-                "1": [{"status": 1}],
-                "2": [{"status": 1}]
-            }
-        });
+        let val = json!({"items": [
+            {"name": "a", "type": "server", "status": 0},
+            {"name": "longer-name", "type": "server", "status": 0}
+        ]});
         let out = format_status(&val, &[], false);
-        let lines: Vec<&str> = out.lines().filter(|l| l.contains("up")).collect();
+        let lines: Vec<&str> = out.lines().filter(|l| l.contains("ok")).collect();
         assert_eq!(lines.len(), 2);
-        let up_positions: Vec<usize> = lines.iter().map(|l| l.find("up").unwrap()).collect();
+        let up_positions: Vec<usize> = lines.iter().map(|l| l.find("ok").unwrap()).collect();
         assert_eq!(up_positions[0], up_positions[1], "labels not aligned: {:?}", lines);
     }
 
@@ -1631,7 +1530,7 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines.len(), 1, "expected single line, got: {:?}", lines);
         assert!(lines[0].contains("srv07"));
-        assert!(lines[0].contains("up"));
+        assert!(lines[0].contains("ok"));
         assert!(lines[0].contains('\u{25CF}'));
         // Must not contain non-matching server names.
         assert!(!out.contains("srv08"));
@@ -1646,9 +1545,9 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines.len(), 2);
         assert!(out.contains("srv07"));
-        assert!(out.contains("up"));
+        assert!(out.contains("ok"));
         assert!(out.contains("srv08"));
-        assert!(out.contains("down"));
+        assert!(out.contains("critical"));
     }
 
     #[test]
@@ -1656,7 +1555,7 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         let val = sample_status();
         let user = vec!["srv99".to_string()];
         let out = format_status_short(&val, &user, false);
-        assert!(out.contains("no matching monitors"), "{out}");
+        assert!(out.contains("no matching servers"), "{out}");
     }
 
     #[test]
@@ -1673,7 +1572,7 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         let user = vec!["SRV19".to_string()];
         let out = format_status_short(&val, &user, false);
         assert!(out.contains("srv19"));
-        assert!(out.contains("pending"));
+        assert!(out.contains("alert"));
     }
 
     #[test]
@@ -1687,7 +1586,7 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
 
     #[test]
     fn test_format_status_short_no_status_data() {
-        let val = json!({"publicGroupList": null, "heartbeatList": {}});
+        let val = json!({"items": null});
         let user = vec!["srv07".to_string()];
         let out = format_status_short(&val, &user, false);
         assert!(out.contains("no status data"), "{out}");

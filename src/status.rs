@@ -3,8 +3,19 @@ use reqwest::Client;
 use serde_json::Value;
 
 const STATUS_BASE_URL: &str = "https://status.mikr.us";
-const STATUS_PAGE_SLUG: &str = "mikrus";
+const STATUS_LIST_PATH: &str = "/api/list";
 const HOST_LOOKUP_TEMPLATE: &str = "https://{srv}.mikrus.xyz";
+
+/// Human-readable label for a status code, as documented at <https://status.mikr.us/api>.
+pub fn status_label(code: Option<i64>) -> &'static str {
+    match code {
+        Some(0) => "ok",
+        Some(1) => "alert",
+        Some(2) => "critical",
+        Some(4) => "maintenance",
+        _ => "unknown",
+    }
+}
 
 pub struct StatusClient {
     client: Client,
@@ -50,28 +61,26 @@ impl StatusClient {
             .with_context(|| format!("Failed to parse JSON from {url}: {body}"))
     }
 
-    /// Fetch monitor groups and the latest heartbeats, merged into one value.
+    /// Fetch the current state of every server and service. Each item also gets a `label`
+    /// (see [`status_label`]), so JSON consumers don't have to know the numeric codes.
     pub async fn fetch(&self) -> Result<Value> {
-        let config = self
-            .get(&format!("/api/status-page/{STATUS_PAGE_SLUG}"))
-            .await?;
-        let heartbeat = self
-            .get(&format!("/api/status-page/heartbeat/{STATUS_PAGE_SLUG}"))
-            .await?;
-
-        Ok(serde_json::json!({
-            "publicGroupList": config.get("publicGroupList").cloned().unwrap_or(Value::Null),
-            "heartbeatList": heartbeat.get("heartbeatList").cloned().unwrap_or(Value::Null),
-            "uptimeList": heartbeat.get("uptimeList").cloned().unwrap_or(Value::Null),
-            "incident": config.get("incident").cloned().unwrap_or(Value::Null),
-        }))
+        let mut value = self.get(STATUS_LIST_PATH).await?;
+        let items = value
+            .get_mut("items")
+            .and_then(Value::as_array_mut)
+            .with_context(|| format!("Status API response for {STATUS_LIST_PATH} has no items"))?;
+        for item in items.iter_mut().filter_map(Value::as_object_mut) {
+            let label = status_label(item.get("status").and_then(Value::as_i64));
+            item.insert("label".to_string(), label.into());
+        }
+        Ok(value)
     }
 
     /// Resolve the physical hosting server name (e.g. `srv07`) for a user srv (e.g. `srv12345`)
-    /// by fetching the user's default subdomain page and extracting the `srvNN` prefix from the
-    /// first `<h1>` tag (which contains text like `srv07.mikr.us`).
+    /// by fetching the user's default subdomain page and extracting the host name from the
+    /// first `<h1>` tag (which contains text like `srv07.mikr.us` or `pro04.mikr.us`).
     ///
-    /// `<srv>.mikrus.xyz` serves the hosting server's certificate (CN=srvNN.mikr.us), so the
+    /// `<srv>.mikrus.xyz` serves the hosting server's certificate (e.g. CN=srv07.mikr.us), so the
     /// TLS hostname check would normally fail; we relax it for this lookup only. The cert
     /// chain is still validated.
     pub async fn resolve_hosting_server(&self, user_srv: &str) -> Result<String> {
@@ -119,19 +128,13 @@ fn extract_first_h1(html: &str) -> Option<String> {
     Some(out.trim().to_string())
 }
 
-/// From an `<h1>` like `srv07.mikr.us`, extract the leading `srvNN` token.
+/// From an `<h1>` like `srv07.mikr.us`, extract the leading host name. Hosts are not always
+/// called `srvNN` — there are also e.g. `pro04`, `ksrv01` and `maluch`.
 fn extract_hosting_server_from_html(html: &str) -> Option<String> {
-    let h1 = extract_first_h1(html)?;
-    let candidate: String = h1
-        .trim()
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric())
-        .collect();
-    if candidate.starts_with("srv") && candidate.len() > 3 {
-        Some(candidate)
-    } else {
-        None
-    }
+    let h1 = extract_first_h1(html)?.to_ascii_lowercase();
+    let host = h1.strip_suffix(".mikr.us")?;
+    let valid = !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    valid.then(|| host.to_string())
 }
 
 #[cfg(test)]
@@ -140,48 +143,59 @@ mod tests {
     use mockito::Server;
 
     #[tokio::test]
-    async fn test_fetch_merges_config_and_heartbeats() {
+    async fn test_fetch_labels_items() {
         let mut server = Server::new_async().await;
-        let cfg_mock = server
-            .mock("GET", "/api/status-page/mikrus")
+        let mock = server
+            .mock("GET", "/api/list")
             .with_status(200)
             .with_body(
-                r#"{"publicGroupList":[{"id":2,"name":"Serwery","monitorList":[{"id":9,"name":"srv07"}]}],"incident":null}"#,
-            )
-            .create_async()
-            .await;
-        let hb_mock = server
-            .mock("GET", "/api/status-page/heartbeat/mikrus")
-            .with_status(200)
-            .with_body(
-                r#"{"heartbeatList":{"9":[{"status":1,"time":"2026-01-01","msg":"","ping":25}]},"uptimeList":{"9_24":1}}"#,
+                r#"{"ok":true,"updated":1758790000,"items":[
+                    {"name":"Cytrus","type":"service","status":0},
+                    {"name":"srv07","type":"server","status":2}]}"#,
             )
             .create_async()
             .await;
 
         let client = StatusClient::with_urls(server.url(), String::new());
         let value = client.fetch().await.unwrap();
+        mock.assert_async().await;
 
-        cfg_mock.assert_async().await;
-        hb_mock.assert_async().await;
+        assert_eq!(value["updated"], 1758790000);
+        assert_eq!(value["items"][0]["label"], "ok");
+        assert_eq!(value["items"][1]["name"], "srv07");
+        assert_eq!(value["items"][1]["label"], "critical");
+    }
 
-        assert!(value.get("publicGroupList").unwrap().is_array());
-        assert!(
-            value
-                .get("heartbeatList")
-                .unwrap()
-                .get("9")
-                .unwrap()
-                .is_array()
-        );
-        assert_eq!(value.get("uptimeList").unwrap().get("9_24").unwrap(), 1);
+    #[tokio::test]
+    async fn test_fetch_errors_without_items() {
+        let mut server = Server::new_async().await;
+        let _mock = server
+            .mock("GET", "/api/list")
+            .with_status(200)
+            .with_body(r#"{"ok":false}"#)
+            .create_async()
+            .await;
+
+        let client = StatusClient::with_urls(server.url(), String::new());
+        let err = client.fetch().await.unwrap_err().to_string();
+        assert!(err.contains("no items"), "{err}");
+    }
+
+    #[test]
+    fn test_status_label() {
+        assert_eq!(status_label(Some(0)), "ok");
+        assert_eq!(status_label(Some(1)), "alert");
+        assert_eq!(status_label(Some(2)), "critical");
+        assert_eq!(status_label(Some(4)), "maintenance");
+        assert_eq!(status_label(Some(3)), "unknown");
+        assert_eq!(status_label(None), "unknown");
     }
 
     #[tokio::test]
     async fn test_fetch_propagates_http_errors() {
         let mut server = Server::new_async().await;
-        let _cfg_mock = server
-            .mock("GET", "/api/status-page/mikrus")
+        let _mock = server
+            .mock("GET", "/api/list")
             .with_status(500)
             .with_body("oops")
             .create_async()
@@ -247,9 +261,16 @@ mod tests {
     }
 
     #[test]
-    fn test_extract_hosting_server_from_html_too_short() {
-        let html = "<h1>srv.mikr.us</h1>";
-        assert_eq!(extract_hosting_server_from_html(html), None);
+    fn test_extract_hosting_server_from_html_other_host_names() {
+        for host in ["pro04", "ksrv01", "maluch"] {
+            let html = format!("<h1>{host}.mikr.us</h1>");
+            assert_eq!(extract_hosting_server_from_html(&html).as_deref(), Some(host));
+        }
+    }
+
+    #[test]
+    fn test_extract_hosting_server_from_html_empty_host() {
+        assert_eq!(extract_hosting_server_from_html("<h1>.mikr.us</h1>"), None);
     }
 
     #[tokio::test]

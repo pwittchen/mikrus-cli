@@ -346,7 +346,7 @@ impl MikrusServer {
     }
 
     #[tool(
-        description = "Show mikr.us infrastructure status from https://status.mikr.us — monitor groups, latest heartbeats, and uptime per host. Public endpoint, no credentials required.",
+        description = "Show mikr.us infrastructure status from https://status.mikr.us — current state (`label`: ok, alert, critical, maintenance) of every server and service. Public endpoint, no credentials required.",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     async fn status(&self) -> Result<CallToolResult, McpError> {
