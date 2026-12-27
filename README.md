@@ -191,7 +191,7 @@ Use `--json` to output raw JSON instead of formatted text.
 | `ctx switch [NAME]` | Make another server the default and save it in the config file (omit NAME to pick from an arrow-key menu; with one server there's nothing to switch) |
 | `ssh` | Connect to the server via SSH (uses optional `ssh` field from profile in `~/.mikrus`) |
 | `status` | Show mikr.us infrastructure status from [status.mikr.us](https://status.mikr.us/) — colored dots per server and service (green=ok, yellow=alert, red=critical, blue=maintenance, gray=unknown). Your hosting server is auto-detected by reading the `<h1>` of `<srv>.mikrus.xyz` (e.g. `srv30.mikr.us`); a `Your server: …` header is printed and the matching server is marked with `→` |
-| `status short` | Print one line per matched user server (e.g. `● srv30  ok`) — skips the full grid |
+| `status mine` (or `status short`) | Show only your own server: print one line per matched user server (e.g. `● srv30  ok`) — skips the full grid |
 
 ## Building
 

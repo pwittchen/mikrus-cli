@@ -57,7 +57,7 @@ target rather than relying on the default.
 | `ctx switch [NAME]` | Make another server the default, saved as `default = true` in the config file. Without NAME it opens an arrow-key menu that needs a terminal — always pass NAME when running it yourself. |
 | `ssh` | SSH into the server (uses optional `ssh` field from the active profile) |
 | `status` | mikr.us infrastructure status from `status.mikr.us` — colored dots per server and service (ok, alert, critical, maintenance). Auto-detects the user's hosting server by reading the `<h1>` of `<srv>.mikrus.xyz`, prints a `Your server: srvNN.mikr.us (<user_srv>)` header, and marks the matching server with `→`. Status page itself needs no auth; the host lookup uses no credentials either. |
-| `status short` | One line per matched user server (e.g. `● srv30  ok`); skips the full grid. Best when the user just wants to know if their VPS is up. |
+| `status mine` (or `status short`) | Only the user's own server: one line per matched user server (e.g. `● srv30  ok`); skips the full grid. Best when the user just wants to know if their VPS is up. |
 
 ## SSH
 

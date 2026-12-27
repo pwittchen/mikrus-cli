@@ -115,6 +115,7 @@ enum CtxCommand {
 #[derive(Subcommand, Debug)]
 enum StatusCommand {
     /// Show only the user's own server status (one line per matched server)
+    #[command(visible_alias = "mine")]
     Short,
 }
 
@@ -993,6 +994,17 @@ mod tests {
             }
             _ => panic!("expected Status command with short"),
         }
+    }
+
+    #[test]
+    fn test_parse_status_mine_is_alias_of_short() {
+        let cli = Cli::parse_from(["mikrus", "status", "mine"]);
+        assert!(matches!(
+            cli.command,
+            Some(Command::Status {
+                sub: Some(StatusCommand::Short)
+            })
+        ));
     }
 
     #[test]
