@@ -45,7 +45,10 @@ impl Config {
         if let Some(name) = self.explicit_default() {
             return Some((name, true));
         }
-        self.servers.keys().next().map(|name| (name.as_str(), false))
+        self.servers
+            .keys()
+            .next()
+            .map(|name| (name.as_str(), false))
     }
 }
 
@@ -263,10 +266,7 @@ fn read_config(path: &PathBuf) -> Result<Config> {
 ///
 /// Positional = first token after argv[0] that is not a flag (does not start with `-`).
 /// Flags before the profile name (e.g. `--json`) are preserved in place.
-pub fn extract_profile_arg(
-    args: &[String],
-    config: &Config,
-) -> (Option<String>, Vec<String>) {
+pub fn extract_profile_arg(args: &[String], config: &Config) -> (Option<String>, Vec<String>) {
     if args.is_empty() {
         return (None, args.to_vec());
     }
@@ -299,10 +299,7 @@ pub fn extract_profile_arg(
 
 fn is_value_flag(flag: &str) -> bool {
     // Flags defined in Cli that take a value. `=` form is handled by clap naturally.
-    matches!(
-        flag,
-        "--srv" | "--key" | "--truncate"
-    )
+    matches!(flag, "--srv" | "--key" | "--truncate")
 }
 
 #[cfg(test)]
@@ -560,7 +557,10 @@ key = "local"
 "#,
             ),
         );
-        assert_eq!(cfg.defining_path("prod").unwrap(), Path::new("/proj/.mikrus"));
+        assert_eq!(
+            cfg.defining_path("prod").unwrap(),
+            Path::new("/proj/.mikrus")
+        );
         assert_eq!(
             cfg.defining_path("marek245").unwrap(),
             Path::new("/home/u/.mikrus")
@@ -630,7 +630,10 @@ key = "local"
         assert!(!outcome.wrote_local);
         assert!(outcome.cleared_local.is_none());
         assert_eq!(outcome.path, dir.join("global.mikrus"));
-        assert_eq!(read_back(&outcome.path).explicit_default(), Some("marek245"));
+        assert_eq!(
+            read_back(&outcome.path).explicit_default(),
+            Some("marek245")
+        );
 
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -688,7 +691,10 @@ default = true
             outcome.cleared_local.as_deref(),
             Some(dir.join("local.mikrus").as_path())
         );
-        assert_eq!(read_back(&outcome.path).explicit_default(), Some("marek245"));
+        assert_eq!(
+            read_back(&outcome.path).explicit_default(),
+            Some("marek245")
+        );
         assert!(
             read_back(&dir.join("local.mikrus"))
                 .explicit_default()

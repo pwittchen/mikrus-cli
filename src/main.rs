@@ -173,7 +173,8 @@ async fn main() -> Result<()> {
         return run_status(&cli, config, selected_profile.as_deref(), short).await;
     }
 
-    let (srv, key) = resolve_credentials(&cli, config, selected_profile.as_deref(), default_profile)?;
+    let (srv, key) =
+        resolve_credentials(&cli, config, selected_profile.as_deref(), default_profile)?;
 
     let client = MikrusClient::new(srv, key);
 
@@ -267,9 +268,10 @@ fn resolve_credentials(
     }
 
     if let Some(name) = selected_profile {
-        let profile = config.servers.get(name).ok_or_else(|| {
-            anyhow::anyhow!("Profile '{name}' not found in config file")
-        })?;
+        let profile = config
+            .servers
+            .get(name)
+            .ok_or_else(|| anyhow::anyhow!("Profile '{name}' not found in config file"))?;
         let srv = cli.srv.clone().unwrap_or_else(|| profile.srv.clone());
         let key = cli.key.clone().unwrap_or_else(|| profile.key.clone());
         return Ok((srv, key));
@@ -283,7 +285,9 @@ fn resolve_credentials(
 
     if config.servers.is_empty() {
         if cli.srv.is_none() {
-            anyhow::bail!("Server name is required. Use --srv, set MIKRUS_SRV, or configure ~/.mikrus");
+            anyhow::bail!(
+                "Server name is required. Use --srv, set MIKRUS_SRV, or configure ~/.mikrus"
+            );
         }
         if cli.key.is_none() {
             anyhow::bail!("API key is required. Use --key, set MIKRUS_KEY, or configure ~/.mikrus");
@@ -388,7 +392,10 @@ async fn run_status(
     let colorize = std::io::IsTerminal::is_terminal(&std::io::stdout());
 
     if short {
-        print!("{}", format::format_status_short(&value, &highlight, colorize));
+        print!(
+            "{}",
+            format::format_status_short(&value, &highlight, colorize)
+        );
         return Ok(());
     }
 
@@ -439,7 +446,10 @@ fn print_config(
         None => println!("Config file: unknown (HOME not set)"),
     }
     if let Some(p) = config::local_config_path() {
-        println!("Local config file: {} (overrides global profiles)", p.display());
+        println!(
+            "Local config file: {} (overrides global profiles)",
+            p.display()
+        );
     }
 
     if config.servers.is_empty() {
@@ -571,7 +581,9 @@ fn run_ctx_switch(loaded: &LoadedConfig, name: Option<&str>) -> Result<()> {
     let names: Vec<&str> = loaded.merged.servers.keys().map(|s| s.as_str()).collect();
 
     if names.is_empty() {
-        anyhow::bail!("No servers configured — nothing to switch. Add a [servers.<name>] entry to ~/.mikrus.");
+        anyhow::bail!(
+            "No servers configured — nothing to switch. Add a [servers.<name>] entry to ~/.mikrus."
+        );
     }
     if names.len() == 1 {
         println!(
@@ -720,7 +732,14 @@ mod tests {
     #[test]
     fn test_parse_domain_command() {
         let cli = Cli::parse_from([
-            "mikrus", "--srv", "srv12345", "--key", "mykey", "domain", "8080", "example.com",
+            "mikrus",
+            "--srv",
+            "srv12345",
+            "--key",
+            "mykey",
+            "domain",
+            "8080",
+            "example.com",
         ]);
         match cli.command {
             Some(Command::Domain { port, domain }) => {
@@ -800,7 +819,14 @@ mod tests {
     #[test]
     fn test_parse_stats_custom_truncate() {
         let cli = Cli::parse_from([
-            "mikrus", "--srv", "srv12345", "--key", "mykey", "stats", "--truncate", "120",
+            "mikrus",
+            "--srv",
+            "srv12345",
+            "--key",
+            "mykey",
+            "stats",
+            "--truncate",
+            "120",
         ]);
         match cli.command {
             Some(Command::Stats { truncate, sub }) => {
@@ -921,7 +947,10 @@ mod tests {
         let cfg = make_config(&[("marek245", "srvB", "keyB"), ("prod", "srvC", "keyC")]);
         let err = resolve_credentials(&cli, &cfg, None, None).unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("marek245"), "error should list profiles: {msg}");
+        assert!(
+            msg.contains("marek245"),
+            "error should list profiles: {msg}"
+        );
         assert!(msg.contains("prod"));
     }
 

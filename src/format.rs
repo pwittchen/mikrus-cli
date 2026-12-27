@@ -114,10 +114,7 @@ fn format_free_section(out: &mut String, raw: &str, truncate_width: usize) {
             let parts: Vec<&str> = trimmed.split_whitespace().collect();
             if parts.len() >= 3 {
                 let label = parts[0].trim_end_matches(':');
-                if let (Ok(total), Ok(used)) = (
-                    parts[1].parse::<u64>(),
-                    parts[2].parse::<u64>(),
-                ) {
+                if let (Ok(total), Ok(used)) = (parts[1].parse::<u64>(), parts[2].parse::<u64>()) {
                     let pct = if total > 0 {
                         (used as f64 / total as f64) * 100.0
                     } else {
@@ -173,7 +170,11 @@ fn format_df_section(out: &mut String, raw: &str, truncate_width: usize) {
                     truncate_width,
                 );
             } else {
-                push_line(out, &format!("  {:6} {}  {}", "", bar, trimmed), truncate_width);
+                push_line(
+                    out,
+                    &format!("  {:6} {}  {}", "", bar, trimmed),
+                    truncate_width,
+                );
             }
         } else {
             push_line(out, &format!("  {trimmed}"), truncate_width);
@@ -342,10 +343,7 @@ fn format_array(arr: &[Value], indent: usize) -> String {
                     if j == 0 {
                         out.push_str(&format!("{num_prefix}{line}\n"));
                     } else {
-                        out.push_str(&format!(
-                            "{}{line}\n",
-                            " ".repeat(num_prefix.len())
-                        ));
+                        out.push_str(&format!("{}{line}\n", " ".repeat(num_prefix.len())));
                     }
                 }
             }
@@ -524,7 +522,12 @@ pub fn format_db(value: &Value) -> String {
         out.push_str(&header);
         out.push('\n');
         for (key, val) in lines {
-            out.push_str(&format!("  {:<width$}  {}\n", format!("{key}:"), val, width = max_key + 1));
+            out.push_str(&format!(
+                "  {:<width$}  {}\n",
+                format!("{key}:"),
+                val,
+                width = max_key + 1
+            ));
         }
     }
     out
@@ -571,7 +574,10 @@ fn status_user_set(user_srvs: &[String]) -> std::collections::HashSet<String> {
 
 /// Trimmed name of a status item, or `?` when missing.
 fn status_item_name(item: &Value) -> &str {
-    item.get("name").and_then(Value::as_str).unwrap_or("?").trim()
+    item.get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("?")
+        .trim()
 }
 
 /// Render `<dot> <name><padding>  <label>` for one status item.
@@ -638,7 +644,8 @@ pub fn format_status(value: &Value, user_srvs: &[String], colorize: bool) -> Str
 pub fn format_status_short(value: &Value, user_srvs: &[String], colorize: bool) -> String {
     let user_set = status_user_set(user_srvs);
     if user_set.is_empty() {
-        return "(no server selected — configure a profile in ~/.mikrus or pass --srv)\n".to_string();
+        return "(no server selected — configure a profile in ~/.mikrus or pass --srv)\n"
+            .to_string();
     }
     let items = match value.get("items").and_then(Value::as_array) {
         Some(items) if !items.is_empty() => items,
@@ -688,11 +695,7 @@ pub fn format_value(value: &Value, command: &str) -> String {
         Value::Array(arr) => format_array(arr, 0),
         _ => {
             let s = format_scalar(value);
-            if s.is_empty() {
-                s
-            } else {
-                format!("{s}\n")
-            }
+            if s.is_empty() { s } else { format!("{s}\n") }
         }
     }
 }
@@ -878,8 +881,7 @@ Filesystem                             Size  Used Avail Use% Mounted on
 
     #[test]
     fn test_format_uptime_section() {
-        let uptime_output =
-            " 10:23:45 up 10 days, 5:23, 0 users, load average: 0.00, 0.01, 0.05";
+        let uptime_output = " 10:23:45 up 10 days, 5:23, 0 users, load average: 0.00, 0.01, 0.05";
 
         let mut out = String::new();
         format_uptime_section(&mut out, uptime_output, 0);
@@ -1070,7 +1072,10 @@ root         1  0.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
             }
             // Section headers have no indent
             if ["CPU", "Memory", "Disk", "Uptime", "Processes"].contains(&line.trim()) {
-                assert!(!line.starts_with(' '), "headers should not be indented: {line:?}");
+                assert!(
+                    !line.starts_with(' '),
+                    "headers should not be indented: {line:?}"
+                );
             } else {
                 // Content lines should start with "  "
                 assert!(
@@ -1311,7 +1316,11 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
             "mongo": "Baza zalozona\nLogin: user123"
         });
         let output = format_db(&val);
-        assert!(!output.contains("Baza zalozona"), "plain lines should be skipped: {:?}", output);
+        assert!(
+            !output.contains("Baza zalozona"),
+            "plain lines should be skipped: {:?}",
+            output
+        );
         assert!(output.contains("Login:"));
         assert!(output.contains("user123"));
     }
@@ -1329,10 +1338,18 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         assert_eq!(lines.len(), 2);
         assert!(lines[0].contains("1"));
         assert!(lines[0].contains("restart"));
-        assert!(!lines[0].contains("Task:"), "task should have no label: {:?}", lines[0]);
+        assert!(
+            !lines[0].contains("Task:"),
+            "task should have no label: {:?}",
+            lines[0]
+        );
         assert!(lines[1].contains("2"));
         // "id" field should have no label
-        assert!(!lines[0].contains("Id:"), "id should have no label: {:?}", lines[0]);
+        assert!(
+            !lines[0].contains("Id:"),
+            "id should have no label: {:?}",
+            lines[0]
+        );
     }
 
     #[test]
@@ -1350,7 +1367,11 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         let output = format_logs_short(&val);
         assert!(output.contains("1"));
         assert!(output.contains("restart"));
-        assert!(!output.contains("Id:"), "id should have no label: {:?}", output);
+        assert!(
+            !output.contains("Id:"),
+            "id should have no label: {:?}",
+            output
+        );
     }
 
     #[test]
@@ -1386,7 +1407,12 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         ]);
         let output = format_logs_short(&val);
         let lines: Vec<&str> = output.lines().collect();
-        assert_eq!(lines.len(), 1, "each log entry must be a single line, got: {:?}", lines);
+        assert_eq!(
+            lines.len(),
+            1,
+            "each log entry must be a single line, got: {:?}",
+            lines
+        );
         assert!(lines[0].contains("line1 line2 line3"));
     }
 
@@ -1396,8 +1422,16 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
             {"id": 1, "task": "restart", "output": "some output"}
         ]);
         let output = format_logs_short(&val);
-        assert!(!output.contains("output"), "output field should be skipped: {:?}", output);
-        assert!(!output.contains("some output"), "output value should be skipped: {:?}", output);
+        assert!(
+            !output.contains("output"),
+            "output field should be skipped: {:?}",
+            output
+        );
+        assert!(
+            !output.contains("some output"),
+            "output value should be skipped: {:?}",
+            output
+        );
     }
 
     #[test]
@@ -1407,8 +1441,16 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         ]);
         let output = format_logs_short(&val);
         assert!(output.contains("done: 2024-01-15"));
-        assert!(!output.contains("Extra"), "fields after when_done should be hidden: {:?}", output);
-        assert!(!output.contains("hidden"), "fields after when_done should be hidden: {:?}", output);
+        assert!(
+            !output.contains("Extra"),
+            "fields after when_done should be hidden: {:?}",
+            output
+        );
+        assert!(
+            !output.contains("hidden"),
+            "fields after when_done should be hidden: {:?}",
+            output
+        );
     }
 
     #[test]
@@ -1423,15 +1465,31 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         assert_eq!(lines.len(), 3);
         // All first "|" should be at the same position
         let first_pipe: Vec<usize> = lines.iter().map(|l| l.find('|').unwrap()).collect();
-        assert_eq!(first_pipe[0], first_pipe[1], "first pipe not aligned: {:?}", lines);
-        assert_eq!(first_pipe[1], first_pipe[2], "first pipe not aligned: {:?}", lines);
+        assert_eq!(
+            first_pipe[0], first_pipe[1],
+            "first pipe not aligned: {:?}",
+            lines
+        );
+        assert_eq!(
+            first_pipe[1], first_pipe[2],
+            "first pipe not aligned: {:?}",
+            lines
+        );
         // All second "|" should be at the same position
         let second_pipe: Vec<usize> = lines
             .iter()
             .map(|l| l[first_pipe[0] + 1..].find('|').unwrap() + first_pipe[0] + 1)
             .collect();
-        assert_eq!(second_pipe[0], second_pipe[1], "second pipe not aligned: {:?}", lines);
-        assert_eq!(second_pipe[1], second_pipe[2], "second pipe not aligned: {:?}", lines);
+        assert_eq!(
+            second_pipe[0], second_pipe[1],
+            "second pipe not aligned: {:?}",
+            lines
+        );
+        assert_eq!(
+            second_pipe[1], second_pipe[2],
+            "second pipe not aligned: {:?}",
+            lines
+        );
     }
 
     // --- Tests for status formatting ---
@@ -1472,7 +1530,10 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         assert!(out.contains(ANSI_RED), "missing red: {out}");
         assert!(out.contains(ANSI_YELLOW), "missing yellow: {out}");
         assert!(out.contains(ANSI_BLUE), "missing blue: {out}");
-        assert!(out.contains(ANSI_GRAY), "missing gray (mystery has no status)");
+        assert!(
+            out.contains(ANSI_GRAY),
+            "missing gray (mystery has no status)"
+        );
     }
 
     #[test]
@@ -1486,7 +1547,10 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
             .expect("srv07 line");
         assert!(line.contains("→"), "user server should have arrow: {line}");
         let other = out.lines().find(|l| l.contains("srv08")).unwrap();
-        assert!(!other.contains("→"), "non-user server should not have arrow: {other}");
+        assert!(
+            !other.contains("→"),
+            "non-user server should not have arrow: {other}"
+        );
     }
 
     #[test]
@@ -1499,7 +1563,10 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
             .lines()
             .find(|l| l.contains("srv19"))
             .expect("srv19 line");
-        assert!(line.contains("→"), "trimmed/case-insensitive match expected: {line}");
+        assert!(
+            line.contains("→"),
+            "trimmed/case-insensitive match expected: {line}"
+        );
     }
 
     #[test]
@@ -1519,7 +1586,11 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         let lines: Vec<&str> = out.lines().filter(|l| l.contains("ok")).collect();
         assert_eq!(lines.len(), 2);
         let up_positions: Vec<usize> = lines.iter().map(|l| l.find("ok").unwrap()).collect();
-        assert_eq!(up_positions[0], up_positions[1], "labels not aligned: {:?}", lines);
+        assert_eq!(
+            up_positions[0], up_positions[1],
+            "labels not aligned: {:?}",
+            lines
+        );
     }
 
     #[test]
@@ -1600,7 +1671,15 @@ root         1  5.0  0.5  19356  1404 ?        Ss   Jan01   0:05 /sbin/init";
         let output = format_logs_short(&val);
         assert!(output.contains("1"));
         assert!(output.contains("test"));
-        assert!(!output.contains("ignored"), "unknown fields should be skipped: {:?}", output);
-        assert!(!output.contains("Unknown"), "unknown fields should be skipped: {:?}", output);
+        assert!(
+            !output.contains("ignored"),
+            "unknown fields should be skipped: {:?}",
+            output
+        );
+        assert!(
+            !output.contains("Unknown"),
+            "unknown fields should be skipped: {:?}",
+            output
+        );
     }
 }

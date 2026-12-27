@@ -126,10 +126,7 @@ impl MikrusServer {
         let servers = &loaded.merged.servers;
         if let Some(name) = profile {
             let p = servers.get(name).ok_or_else(|| {
-                McpError::invalid_params(
-                    format!("profile '{name}' not found in ~/.mikrus"),
-                    None,
-                )
+                McpError::invalid_params(format!("profile '{name}' not found in ~/.mikrus"), None)
             })?;
             return Ok((p.srv.clone(), p.key.clone()));
         }
@@ -202,7 +199,11 @@ impl MikrusServer {
 
     #[tool(
         description = "Restart the mikr.us VPS. Side-effectful: causes a brief outage. Confirm with the user before invoking.",
-        annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = false)
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false
+        )
     )]
     async fn restart(
         &self,
@@ -234,7 +235,11 @@ impl MikrusServer {
 
     #[tool(
         description = "Trigger the mikr.us 'amfetamina' performance boost on the VPS (rate-limited by the provider).",
-        annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = false)
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false
+        )
     )]
     async fn amfetamina(
         &self,
@@ -266,7 +271,11 @@ impl MikrusServer {
 
     #[tool(
         description = "Execute an arbitrary shell command on the VPS via the mikr.us API. Side-effectful: runs as the VPS user. Confirm with the user before invoking destructive commands.",
-        annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = false)
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false
+        )
     )]
     async fn exec(
         &self,
@@ -330,7 +339,11 @@ impl MikrusServer {
 
     #[tool(
         description = "Assign a domain to a port on the VPS. Omit `domain` for auto-assignment from `*.tojest.dev`, `*.bieda.it`, `*.toadres.pl`, `*.byst.re`. Side-effectful: changes routing.",
-        annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = true)
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true
+        )
     )]
     async fn domain(
         &self,
@@ -400,7 +413,11 @@ impl MikrusServer {
     #[tool(
         name = "ctx_switch",
         description = "Switch the default mikr.us server, like `mikrus ctx switch <name>`: marks the named profile with `default = true` in the config file that defines it (clearing the marker from the others) so later calls without a `profile` argument use it. Side-effectful: rewrites `~/.mikrus` or `./.mikrus` on disk and changes which server every other tool talks to by default — confirm with the user first. Call `ctx` for the available names.",
-        annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true)
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true
+        )
     )]
     async fn ctx_switch(
         &self,
@@ -409,9 +426,7 @@ impl MikrusServer {
         // Work off a fresh read: the file may have changed since startup, and the
         // marker must land in whichever file defines the profile right now.
         let loaded = self.reload();
-        let previous = loaded
-            .effective_default()
-            .map(|(name, _)| name.to_string());
+        let previous = loaded.effective_default().map(|(name, _)| name.to_string());
 
         let outcome = loaded
             .switch_default(&args.name)
@@ -523,16 +538,11 @@ fn ctx_payload(
 #[tool_handler]
 impl ServerHandler for MikrusServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(
-            ServerCapabilities::builder().enable_tools().build(),
-        )
-        .with_server_info(Implementation::new(
-            "mikrus-mcp",
-            env!("CARGO_PKG_VERSION"),
-        ))
-        .with_protocol_version(ProtocolVersion::V_2024_11_05)
-        .with_instructions(
-            "MCP server for the mikr.us VPS API. Tools mirror the `mikrus` CLI: \
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("mikrus-mcp", env!("CARGO_PKG_VERSION")))
+            .with_protocol_version(ProtocolVersion::V_2024_11_05)
+            .with_instructions(
+                "MCP server for the mikr.us VPS API. Tools mirror the `mikrus` CLI: \
              info, servers, restart, logs, amfetamina, db, exec, stats, ports, \
              cloud, domain, status, list_profiles, ctx, ctx_switch. Credentials \
              come from MIKRUS_SRV/MIKRUS_KEY env vars or `~/.mikrus`; pass \
@@ -541,8 +551,8 @@ impl ServerHandler for MikrusServer {
              `ctx_switch` changes that default persistently. `restart`, `exec`, \
              `domain`, `amfetamina`, and `ctx_switch` are side-effectful — \
              confirm with the user first."
-                .to_string(),
-        )
+                    .to_string(),
+            )
     }
 }
 
@@ -551,8 +561,7 @@ fn api_err(e: anyhow::Error) -> McpError {
 }
 
 fn json_result(value: &Value) -> CallToolResult {
-    let text = serde_json::to_string_pretty(value)
-        .unwrap_or_else(|_| value.to_string());
+    let text = serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string());
     CallToolResult::success(vec![ContentBlock::text(text)])
 }
 

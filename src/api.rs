@@ -113,11 +113,7 @@ mod tests {
     use mockito::{Matcher, Server};
 
     fn test_client(server: &Server) -> MikrusClient {
-        MikrusClient::with_base_url(
-            "srv12345".to_string(),
-            "testkey".to_string(),
-            server.url(),
-        )
+        MikrusClient::with_base_url("srv12345".to_string(), "testkey".to_string(), server.url())
     }
 
     #[tokio::test]
@@ -287,7 +283,10 @@ mod tests {
 
         assert!(result.is_err());
         let err = result.unwrap_err().to_string();
-        assert!(err.contains("500"), "error should mention status code: {err}");
+        assert!(
+            err.contains("500"),
+            "error should mention status code: {err}"
+        );
         mock.assert_async().await;
     }
 }

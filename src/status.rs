@@ -238,19 +238,28 @@ mod tests {
 
     #[test]
     fn test_extract_first_h1_missing() {
-        assert_eq!(extract_first_h1("<html><body>no header</body></html>"), None);
+        assert_eq!(
+            extract_first_h1("<html><body>no header</body></html>"),
+            None
+        );
     }
 
     #[test]
     fn test_extract_hosting_server_from_html_typical() {
         let html = "<h1>srv07.mikr.us</h1>";
-        assert_eq!(extract_hosting_server_from_html(html).as_deref(), Some("srv07"));
+        assert_eq!(
+            extract_hosting_server_from_html(html).as_deref(),
+            Some("srv07")
+        );
     }
 
     #[test]
     fn test_extract_hosting_server_from_html_with_whitespace() {
         let html = "<h1>  srv19.mikr.us  </h1>";
-        assert_eq!(extract_hosting_server_from_html(html).as_deref(), Some("srv19"));
+        assert_eq!(
+            extract_hosting_server_from_html(html).as_deref(),
+            Some("srv19")
+        );
     }
 
     #[test]
@@ -264,7 +273,10 @@ mod tests {
     fn test_extract_hosting_server_from_html_other_host_names() {
         for host in ["pro04", "ksrv01", "maluch"] {
             let html = format!("<h1>{host}.mikr.us</h1>");
-            assert_eq!(extract_hosting_server_from_html(&html).as_deref(), Some(host));
+            assert_eq!(
+                extract_hosting_server_from_html(&html).as_deref(),
+                Some(host)
+            );
         }
     }
 
@@ -342,6 +354,9 @@ mod tests {
             .await
             .unwrap_err()
             .to_string();
-        assert!(err.contains("Could not parse"), "expected parse error: {err}");
+        assert!(
+            err.contains("Could not parse"),
+            "expected parse error: {err}"
+        );
     }
 }

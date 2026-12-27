@@ -1,0 +1,10 @@
+# cargo audit configuration
+#
+# The advisories below affect only Linux-only transitive dependencies of Tauri
+# (GTK / WebKitGTK bindings and the D-Bus stack). They are not compiled into the
+# macOS app, and no patched versions exist until Tauri moves to gtk-rs >= 0.19
+# and zbus >= 6. Revisit when upgrading Tauri.
+
+[advisories]
+ignore = [
+]
